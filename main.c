@@ -30,6 +30,20 @@ static inline void spin(volatile uint32_t count) {
   while (count--) (void) 0;
 }
 
+static inline void nvic_enable(uint8_t irq)
+{
+    NVIC->ISER[irq >> 5] = 1U << (irq & 31);
+}
+
+void TIM2_IRQHandler(void)
+{
+    TIM2->SR = ~1U; // clear UIF flag
+    static bool on = false;
+    on = !on;
+    uint16_t blueLed = PIN('D', 15);
+    gpio_write(blueLed, on);
+}
+
 void clock_init(void)
 {
     RCC->CR |= BIT(16); // HSEON
@@ -57,19 +71,37 @@ void clock_init(void)
         (void)0;
 }
 
+void tim2_init(void)
+{
+    RCC->APB1ENR |= BIT(0); // TIM2 clock enable
+    TIM2->PSC = 8399; // TIM2 clock divided by the PSC value + 1, so 84 Mhz / 8400 = 10 Khz
+    TIM2->ARR = 4999; // Auto Reload Register, every 5k ticks 0 is reloaded, so half a second to reload
+    TIM2->EGR = 1U; // update generation
+    TIM2->SR = ~1U; // clear UIF (update interrupt flag)
+    TIM2->DIER |= 1U; // update interrupt enabled
+    nvic_enable(28);
+    TIM2->CR1 |= 1U; // counter enable
+}
+
 int main(void)
 {
     clock_init();
-    sysstick_init(168000);
-    uint16_t orangeLed = PIN('D', 13);
-    RCC->AHB1ENR |= BIT(PINBANK(orangeLed));
-    gpio_set_mode(orangeLed, GPIO_MODE_OUTPUT);
-     for (;;) {
-    gpio_write(orangeLed, true);
-    delay_ms(1000);
-    gpio_write(orangeLed, false);
-    delay_ms(1000);
-  }
+    systick_init(168000);
+
+    uint16_t blueLed  = PIN('D', 15);
+    uint16_t greenLed = PIN('D', 12);
+    RCC->AHB1ENR |= BIT(PINBANK(blueLed));      
+    gpio_set_mode(blueLed,  GPIO_MODE_OUTPUT);
+    gpio_set_mode(greenLed, GPIO_MODE_OUTPUT);
+
+    tim2_init();     
+
+    for (;;) {
+        gpio_write(greenLed, true);
+        delay_ms(500);
+        gpio_write(greenLed, false);
+        delay_ms(500);
+    }
     return 0;
 }
 // Startup code
@@ -91,5 +123,5 @@ extern void _estack(void);  // Defined in link.ld
 
 // 16 standard and 82 STM32-specific handlers
 __attribute__((section(".vectors"))) void (*const tab[16 + 82])(void) = {
-  _estack, _reset, [15] = SysTick_Handler
+  _estack, _reset, [15] = SysTick_Handler, [44] = TIM2_IRQHandler,
 };

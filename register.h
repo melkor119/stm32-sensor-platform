@@ -38,7 +38,25 @@ struct systick
 };
 static_assert(offsetof(struct systick, CALIB) == 0x0C, "CALIB offset");
 
+struct tim
+{
+    volatile uint32_t CR1, CR2, SMCR, DIER, SR, EGR, CCMR1, CCMR2, CCER,
+     CNT, PSC, ARR, RESERVED0, CCR1[4], RESERVED1, DCR, DMAR, OR;
+};
+static_assert(offsetof(struct tim, OR) == 0x50, "OR offset");
+
+struct nvic
+{
+    volatile uint32_t ISER[8], RESERVED0[24], ICER[8], RESERVED1[24], ISPR[8],
+    RESERVED2[24], ICPR[8], RESERVED3[24], IABR[8], RESERVED4[56];
+    volatile uint8_t IPR[240];
+    volatile uint32_t RESERVED5[644], STIR;
+};
+static_assert(offsetof(struct nvic, STIR) == 0xE00, "STIR offset");
+
 #define GPIO(bank) ((GPIO *)(0x40020000 + 0x400 * (bank)))
 #define RCC ((struct rcc*)(0x40023800))
 #define FLASH ((struct flash*)(0x40023C00))
 #define SYSTICK ((struct systick*)(0xE000E010))
+#define TIM2 ((struct tim*)0x40000000)
+#define NVIC ((struct nvic*)0xE000E100)

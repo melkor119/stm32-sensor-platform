@@ -4,7 +4,7 @@ static volatile uint32_t s_ticks;
 
 void SysTick_Handler(void) { s_ticks++; }
 
-void sysstick_init(uint32_t ticks_per_ms)
+void systick_init(uint32_t ticks_per_ms)
 {
     SYSTICK->LOAD = ticks_per_ms - 1;
     SYSTICK->VAL = 0;
