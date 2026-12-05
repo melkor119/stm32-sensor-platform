@@ -1,28 +1,20 @@
 #include <stdint.h>
-#include <stdbool.h>   
+#include <stdbool.h>  
+
+#include "register.h"
 
 #define BIT(x) (1UL << (x))
 #define GPIO(bank) ((GPIO *)(0x40020000 + 0x400 * (bank)))
 #define PIN(bank, num) (((bank) - 'A') << 8 | (num))
 #define PINNO(pin) (pin & 255)
 #define PINBANK(pin) (pin >> 8)
-#define RCC ((struct rcc*) 0x40023800)
 
+#define CFGR_HPRE_MASK (0xFU << 4) // bits [7:4]
+#define CFGR_PPRE1_MASK (0x7U << 10) // bits [12:10]
+#define CFGR_PPRE2_MASK (0x7U << 13) // bits [15:13]
 
-typedef struct 
-{
-    volatile uint32_t MODER, OTYPER, OSPEEDR, PUPDR,
-     IDR, ODR, BSRR, LCKR, AFR[2];
-} GPIO;
+#define PLLCFGR_RESET_VALUE (0x24003010)
 
-struct rcc
-{
-    volatile uint32_t CR, PLLCFGR, CFGR, CIR, AHB1RSTR, AHB2RSTR, AHB3RSTR,
-      RESERVED0, APB1RSTR, APB2RSTR, RESERVED1[2], AHB1ENR, AHB2ENR, AHB3ENR,
-      RESERVED2, APB1ENR, APB2ENR, RESERVED3[2], AHB1LPENR, AHB2LPENR,
-      AHB3LPENR, RESERVED4, APB1LPENR, APB2LPENR, RESERVED5[2], BDCR, CSR,
-      RESERVED6[2], SSCGR, PLLI2SCFGR;
-};
 
 enum {GPIO_MODE_INPUT, GPIO_MODE_OUTPUT, GPIO_MODE_AF, GPIO_MODE_ANALOG};
 
@@ -44,8 +36,36 @@ static inline void spin(volatile uint32_t count) {
   while (count--) (void) 0;
 }
 
+void clock_init(void)
+{
+    RCC->CR |= BIT(16); // HSEON
+    while(!(RCC->CR & BIT(17))) // wait until HSERDY is set
+        (void)0;
+
+    // the CPU waits 5 extra ticks but we're also setting prefetch, IC and DC bits
+    FLASH->ACR = 5U | BIT(8) | BIT(9) | BIT(10);
+
+    RCC->CFGR = (RCC->CFGR & ~(CFGR_HPRE_MASK | CFGR_PPRE1_MASK | CFGR_PPRE2_MASK)) 
+    | (0U << 4) // system clock not divided (AHB prescaler)
+    | (5U << 10) // AHB clock divided by 4 (APB low speed prescaler)
+    | (4U << 13); // AHB clock divided by 2 (APB high speed prescaler)
+
+    uint32_t pll = RCC->PLLCFGR;
+    pll &= ~(0x3FU | (0x1FFU << 6) | (3U << 16) | BIT(22) | (0xFU << 24));
+    pll |= 4U | (168U << 6) | (0U << 16) | BIT(22) | (7U << 24);
+    RCC->PLLCFGR = pll;
+    RCC->CR |= BIT(24); // PLLON
+    while(!(RCC->CR & BIT(25))) // wait until PLLRDY is set
+        (void)0;
+
+    RCC->CFGR = (RCC->CFGR & ~3U) | 2U; // select system clock switch as PLL
+    while((RCC->CFGR >> 2 & 3U) != 2U) // wait on hardware (SWS bit range is set and clear by hardware)
+        (void)0;
+}
+
 int main(void)
 {
+    clock_init();
     uint16_t orangeLed = PIN('D', 13);
     RCC->AHB1ENR |= BIT(PINBANK(orangeLed));
     gpio_set_mode(orangeLed, GPIO_MODE_OUTPUT);
@@ -63,6 +83,9 @@ int main(void)
   extern long _sbss, _ebss, _sdata, _edata, _sidata;
   for (long *dst = &_sbss; dst < &_ebss; dst++) *dst = 0;
   for (long *dst = &_sdata, *src = &_sidata; dst < &_edata;) *dst++ = *src++;
+
+  *(volatile uint32_t *)0xE000ED88 |= (0xFU << 20); // turn on FPU
+    __asm volatile ("dsb\n\tisb");
 
   main();             // Call main()
   for (;;) (void) 0;  // Infinite loop in the case if main() returns
