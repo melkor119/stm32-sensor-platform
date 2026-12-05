@@ -4,6 +4,12 @@
 #include <stddef.h>
 #include <assert.h>
 
+#define BIT(x) (1UL << (x))
+#define GPIO(bank) ((GPIO *)(0x40020000 + 0x400 * (bank)))
+#define PIN(bank, num) (((bank) - 'A') << 8 | (num))
+#define PINNO(pin) (pin & 255)
+#define PINBANK(pin) (pin >> 8)
+
 typedef struct 
 {
     volatile uint32_t MODER, OTYPER, OSPEEDR, PUPDR,
@@ -26,6 +32,13 @@ struct flash
 };
 static_assert(offsetof(struct flash, OPTCR) == 0x14, "OPTCR offset");
 
+struct systick
+{
+    volatile uint32_t CTRL, LOAD, VAL, CALIB;
+};
+static_assert(offsetof(struct systick, CALIB) == 0x0C, "CALIB offset");
+
 #define GPIO(bank) ((GPIO *)(0x40020000 + 0x400 * (bank)))
 #define RCC ((struct rcc*)(0x40023800))
 #define FLASH ((struct flash*)(0x40023C00))
+#define SYSTICK ((struct systick*)(0xE000E010))

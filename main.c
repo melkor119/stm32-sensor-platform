@@ -2,18 +2,12 @@
 #include <stdbool.h>  
 
 #include "register.h"
+#include "drivers/systick.c"
 
-#define BIT(x) (1UL << (x))
-#define GPIO(bank) ((GPIO *)(0x40020000 + 0x400 * (bank)))
-#define PIN(bank, num) (((bank) - 'A') << 8 | (num))
-#define PINNO(pin) (pin & 255)
-#define PINBANK(pin) (pin >> 8)
 
 #define CFGR_HPRE_MASK (0xFU << 4) // bits [7:4]
 #define CFGR_PPRE1_MASK (0x7U << 10) // bits [12:10]
 #define CFGR_PPRE2_MASK (0x7U << 13) // bits [15:13]
-
-#define PLLCFGR_RESET_VALUE (0x24003010)
 
 
 enum {GPIO_MODE_INPUT, GPIO_MODE_OUTPUT, GPIO_MODE_AF, GPIO_MODE_ANALOG};
@@ -66,14 +60,15 @@ void clock_init(void)
 int main(void)
 {
     clock_init();
+    sysstick_init(168000);
     uint16_t orangeLed = PIN('D', 13);
     RCC->AHB1ENR |= BIT(PINBANK(orangeLed));
     gpio_set_mode(orangeLed, GPIO_MODE_OUTPUT);
      for (;;) {
     gpio_write(orangeLed, true);
-    spin(999999);
+    delay_ms(1000);
     gpio_write(orangeLed, false);
-    spin(999999);
+    delay_ms(1000);
   }
     return 0;
 }
@@ -96,5 +91,5 @@ extern void _estack(void);  // Defined in link.ld
 
 // 16 standard and 82 STM32-specific handlers
 __attribute__((section(".vectors"))) void (*const tab[16 + 82])(void) = {
-  _estack, _reset
+  _estack, _reset, [15] = SysTick_Handler
 };
