@@ -6,9 +6,9 @@
 
 #define BIT(x) (1UL << (x))
 #define GPIO(bank) ((GPIO *)(0x40020000 + 0x400 * (bank)))
-#define PIN(bank, num) (((bank) - 'A') << 8 | (num))
-#define PINNO(pin) (pin & 255)
-#define PINBANK(pin) (pin >> 8)
+#define CFGR_HPRE_MASK (0xFU << 4) // bits [7:4]
+#define CFGR_PPRE1_MASK (0x7U << 10) // bits [12:10]
+#define CFGR_PPRE2_MASK (0x7U << 13) // bits [15:13]
 
 typedef struct 
 {
@@ -54,9 +54,17 @@ struct nvic
 };
 static_assert(offsetof(struct nvic, STIR) == 0xE00, "STIR offset");
 
+struct scb
+{
+    volatile uint32_t CPUID, ICSR, VTOR, AIRCR, SCR, CCR, SHPR1, SHPR2, SHPR3, SHCSR, CFSR, HFSR,
+        RESERVED0, MMFAR, BFAR, AFSR;
+};
+static_assert(offsetof(struct scb, AFSR) == 0x3C, "AFSR offset");
+
 #define GPIO(bank) ((GPIO *)(0x40020000 + 0x400 * (bank)))
 #define RCC ((struct rcc*)(0x40023800))
 #define FLASH ((struct flash*)(0x40023C00))
 #define SYSTICK ((struct systick*)(0xE000E010))
 #define TIM2 ((struct tim*)0x40000000)
 #define NVIC ((struct nvic*)0xE000E100)
+#define SCB ((struct scb*)0xE000ED00)

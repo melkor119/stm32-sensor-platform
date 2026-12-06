@@ -1,0 +1,9 @@
+#pragma once
+
+#include "gpio.h"
+
+#define LED_GREEN PIN('D', 12)
+#define LED_ORANGE PIN('D', 13)
+#define LED_RED PIN('D', 14)
+#define LED_BLUE PIN('D', 15)
+#define BUTTON PIN('A', 0)

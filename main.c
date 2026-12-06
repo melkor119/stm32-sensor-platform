@@ -2,28 +2,29 @@
 #include <stdbool.h>  
 
 #include "register.h"
-#include "drivers/systick.c"
+#include "drivers/systick.h"
+#include "drivers/gpio.h"
 
-
-#define CFGR_HPRE_MASK (0xFU << 4) // bits [7:4]
-#define CFGR_PPRE1_MASK (0x7U << 10) // bits [12:10]
-#define CFGR_PPRE2_MASK (0x7U << 13) // bits [15:13]
-
-
-enum {GPIO_MODE_INPUT, GPIO_MODE_OUTPUT, GPIO_MODE_AF, GPIO_MODE_ANALOG};
-
-static inline void gpio_set_mode(uint16_t pin, uint8_t mode)
+__attribute__((naked)) void HardFault_Handler(void)
 {
-    GPIO *gpio = GPIO(PINBANK(pin));
-    uint8_t n = (uint8_t) PINNO(pin);
-    gpio->MODER &= ~(3U << (n * 2));
-    gpio->MODER |= (mode & 3) << (n * 2);
+ __asm volatile (
+ "tst lr, #4 \n" // bit 2 of EXC_RETURN: 0 = MSP, 1 = PSP
+ "ite eq \n"
+ "mrseq r0, msp \n"
+ "mrsne r0, psp \n"
+ "b hardfault_c \n");
 }
 
-static inline void gpio_write(uint16_t pin, bool val)
+void hardfault_c(uint32_t *frame)
 {
-    GPIO *gpio = GPIO(PINBANK(pin));
-    gpio->BSRR = (1U << PINNO(pin)) << (val ? 0 : 16);
+ volatile uint32_t pc = frame[6]; // instruction that faulted
+ volatile uint32_t lr = frame[5]; // who called it
+ volatile uint32_t cfsr = SCB->CFSR; // why (PM0214: "Configurable fault status register")
+ volatile uint32_t hfsr = SCB->HFSR;
+ volatile uint32_t bfar = SCB->BFAR; // bad address, if CFSR bit 15 set
+ (void)pc; (void)lr; (void)cfsr; (void)hfsr; (void)bfar;
+ __asm volatile ("bkpt #0"); // debugger stops here: print the variables
+ for (;;) (void)0;
 }
 
 static inline void spin(volatile uint32_t count) {
@@ -89,8 +90,7 @@ int main(void)
     systick_init(168000);
 
     uint16_t blueLed  = PIN('D', 15);
-    uint16_t greenLed = PIN('D', 12);
-    RCC->AHB1ENR |= BIT(PINBANK(blueLed));      
+    uint16_t greenLed = PIN('D', 12);   
     gpio_set_mode(blueLed,  GPIO_MODE_OUTPUT);
     gpio_set_mode(greenLed, GPIO_MODE_OUTPUT);
 
@@ -104,24 +104,3 @@ int main(void)
     }
     return 0;
 }
-// Startup code
- __attribute__((naked, noreturn)) void _reset(void) {
-  // memset .bss to zero, and copy .data section to RAM region
-  extern long _sbss, _ebss, _sdata, _edata, _sidata;
-  for (long *dst = &_sbss; dst < &_ebss; dst++) *dst = 0;
-  for (long *dst = &_sdata, *src = &_sidata; dst < &_edata;) *dst++ = *src++;
-
-  *(volatile uint32_t *)0xE000ED88 |= (0xFU << 20); // turn on FPU
-    __asm volatile ("dsb\n\tisb");
-
-  main();             // Call main()
-  for (;;) (void) 0;  // Infinite loop in the case if main() returns
-}
-
-
-extern void _estack(void);  // Defined in link.ld
-
-// 16 standard and 82 STM32-specific handlers
-__attribute__((section(".vectors"))) void (*const tab[16 + 82])(void) = {
-  _estack, _reset, [15] = SysTick_Handler, [44] = TIM2_IRQHandler,
-};
