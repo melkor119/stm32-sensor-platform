@@ -4,6 +4,10 @@
 #include "register.h"
 #include "drivers/systick.h"
 #include "drivers/gpio.h"
+#include "board.h"
+
+static volatile bool s_button_event;
+static volatile uint32_t s_last_press;
 
 __attribute__((naked)) void HardFault_Handler(void)
 {
@@ -84,23 +88,58 @@ void tim2_init(void)
     TIM2->CR1 |= 1U; // counter enable
 }
 
+void EXTI0_IRQHandler(void)
+{
+    EXTI->PR = BIT(0); // clear pending register line 0
+    uint32_t now = millis();
+    if(now - s_last_press > 50)
+    {
+        s_last_press = now;
+        s_button_event = true;
+    }
+}
+
+void button_init(void)
+{
+    gpio_set_mode(BUTTON, GPIO_MODE_INPUT);
+    RCC->APB2ENR |= BIT(14); // SYSCFG clock enable
+    SYSCFG->EXTICR[0] &= ~0xFU; // lower 4 bits are set to 0, so PA[0]
+    EXTI->RTSR |= BIT(0); // alarm on rising edge of line 0
+    EXTI->IMR |= BIT(0); // do not mask line 0
+    nvic_enable(6); // EXTI0_IRQHandler
+}
+
+
 int main(void)
 {
     clock_init();
     systick_init(168000);
 
-    uint16_t blueLed  = PIN('D', 15);
-    uint16_t greenLed = PIN('D', 12);   
-    gpio_set_mode(blueLed,  GPIO_MODE_OUTPUT);
-    gpio_set_mode(greenLed, GPIO_MODE_OUTPUT);
+    button_init();
 
-    tim2_init();     
+    const uint16_t leds[] = {LED_GREEN, LED_ORANGE, LED_RED, LED_BLUE};
+    for (uint8_t i = 0; i < sizeof(leds) / sizeof(uint16_t); i++) { gpio_set_mode(leds[i], GPIO_MODE_OUTPUT);}
 
-    for (;;) {
-        gpio_write(greenLed, true);
-        delay_ms(500);
-        gpio_write(greenLed, false);
-        delay_ms(500);
+    int current = 0;
+    bool forward = true;
+
+    for (;;)
+    {
+        if(s_button_event)
+        {
+            s_button_event = false;
+            forward = !forward;
+            s_last_press = millis();
+        }
+
+        gpio_write(leds[current], true);
+        delay_ms(200);
+        gpio_write(leds[current], false);
+
+        if(forward)
+            current = (current + 1) % 4;
+        else
+            current = (current + 3) % 4;
     }
     return 0;
 }

@@ -61,6 +61,18 @@ struct scb
 };
 static_assert(offsetof(struct scb, AFSR) == 0x3C, "AFSR offset");
 
+struct syscfg
+{
+    volatile uint32_t MEMRMP, PMC, EXTICR[4], RESERVED[2], CMPCR;
+};
+static_assert(offsetof(struct syscfg, CMPCR) == 0x20, "CMPCR offset");
+
+struct exti
+{
+    volatile uint32_t IMR, EMR, RTSR, FTSR, SWIER, PR;
+};
+static_assert(offsetof(struct exti, PR) == 0x14, "PR offset");
+
 #define GPIO(bank) ((GPIO *)(0x40020000 + 0x400 * (bank)))
 #define RCC ((struct rcc*)(0x40023800))
 #define FLASH ((struct flash*)(0x40023C00))
@@ -68,3 +80,5 @@ static_assert(offsetof(struct scb, AFSR) == 0x3C, "AFSR offset");
 #define TIM2 ((struct tim*)0x40000000)
 #define NVIC ((struct nvic*)0xE000E100)
 #define SCB ((struct scb*)0xE000ED00)
+#define SYSCFG ((struct syscfg*)0x40013800)
+#define EXTI ((struct exti*)0x40013C00)
