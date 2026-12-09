@@ -1,3 +1,5 @@
+#pragma once
+
 #include "../register.h"
 
 static volatile uint32_t s_ticks;

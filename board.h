@@ -7,3 +7,4 @@
 #define LED_RED PIN('D', 14)
 #define LED_BLUE PIN('D', 15)
 #define BUTTON PIN('A', 0)
+#define ACCEL_CS PIN('E',3)

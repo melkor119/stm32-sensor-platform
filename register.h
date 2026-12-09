@@ -73,6 +73,12 @@ struct exti
 };
 static_assert(offsetof(struct exti, PR) == 0x14, "PR offset");
 
+struct spi
+{
+    volatile uint32_t CR1, CR2, SR, DR, CRCPR, RXCRCR, TXCRCR, I2SCFGR, I2SPR;
+};
+static_assert(offsetof(struct spi, I2SPR) == 0x20, "I2SPR offset");
+
 #define GPIO(bank) ((GPIO *)(0x40020000 + 0x400 * (bank)))
 #define RCC ((struct rcc*)(0x40023800))
 #define FLASH ((struct flash*)(0x40023C00))
@@ -82,3 +88,4 @@ static_assert(offsetof(struct exti, PR) == 0x14, "PR offset");
 #define SCB ((struct scb*)0xE000ED00)
 #define SYSCFG ((struct syscfg*)0x40013800)
 #define EXTI ((struct exti*)0x40013C00)
+#define SPI1 ((struct spi*)0x40013000)

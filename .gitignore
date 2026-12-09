@@ -1,3 +1,4 @@
 firmware.*
 *.o
 *.map
+*.code-workspace
