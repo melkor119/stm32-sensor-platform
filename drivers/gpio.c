@@ -18,6 +18,8 @@ void gpio_write(uint16_t pin, bool val)
 
 void gpio_set_af(uint16_t pin, uint8_t func)
 {
+    gpio_set_mode(pin, GPIO_MODE_AF);
+    
     GPIO* gpio = GPIO(PINBANK(pin));
     uint8_t pinno = PINNO(pin);
     uint8_t index = pinno >> 3; // AFRL for pin [0,7] and AFRH for pin [8,15];
@@ -26,5 +28,4 @@ void gpio_set_af(uint16_t pin, uint8_t func)
     gpio->AFR[index] &= ~(0xFUL << shift); // clear 4 bit field
     gpio->AFR[index] |= ((uint32_t)(func & 0xF) << shift); // set the field to the AF 
 
-    gpio_set_mode(pin, GPIO_MODE_AF);
 }

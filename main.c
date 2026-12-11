@@ -13,6 +13,14 @@
 
 static volatile bool s_button_event;
 static volatile uint32_t s_last_press;
+static volatile bool s_accel_ready;
+static volatile uint32_t s_accel_count;
+
+typedef enum
+{
+    MODE_COMPASS,
+    MODE_LEVEL
+} tilt_mode;
 
 __attribute__((naked)) void HardFault_Handler(void)
 {
@@ -102,46 +110,157 @@ void tim2_init(void)
 void EXTI0_IRQHandler(void)
 {
     EXTI->PR = BIT(0); // clear pending register line 0
-    uint32_t now = millis();
-    if (now - s_last_press > 50)
-    {
-        s_last_press = now;
-        s_button_event = true;
-    }
+    s_accel_ready = true;
+    s_accel_count++;
 }
 
 void button_init(void)
 {
     gpio_set_mode(BUTTON, GPIO_MODE_INPUT);
-    RCC->APB2ENR |= BIT(14);    // SYSCFG clock enable
+    /*RCC->APB2ENR |= BIT(14);    // SYSCFG clock enable
     SYSCFG->EXTICR[0] &= ~0xFU; // lower 4 bits are set to 0, so PA[0]
     EXTI->RTSR |= BIT(0);       // alarm on rising edge of line 0
     EXTI->IMR |= BIT(0);        // do not mask line 0
-    nvic_enable(6);             // EXTI0_IRQHandler
+    nvic_enable(6);  */
+    // EXTI0_IRQHandler
+}
+
+void button_poll()
+{
+    static bool stable = false;
+    static uint8_t count = 0;
+    const bool raw = GPIO(PINBANK('A'))->IDR & BIT(0);
+    if (raw == stable)
+        count = 0;
+    else
+    {
+        count++;
+        if (count == 3)
+        {
+            stable = raw;
+            count = 0;
+            if (stable)
+                s_button_event = true;
+        }
+    }
+}
+
+void accel_irq_init()
+{
+    gpio_set_mode(ACCEL_INT1, GPIO_MODE_OUTPUT);
+    RCC->APB2ENR |= BIT(14);                              // SYSCFG clock enable
+    SYSCFG->EXTICR[0] = (SYSCFG->EXTICR[0] & ~0xFU) | 4U; // EXTI1 -> port E
+    EXTI->IMR |= BIT(0);                                  // unmask line 0
+    EXTI->RTSR |= BIT(0);                                 // rising trigger selection register line 0
+    accel_write_reg(0x23, 0xC8);                          // DRDY signal enable, active high, latched, INT1_EN
+    nvic_enable(6);
+    accel_raw test;
+    accel_read_raw(&test);
+}
+
+static inline void leds_init()
+{
+    const uint16_t leds[] = {LED_BLUE, LED_GREEN, LED_ORANGE, LED_RED};
+    for (uint8_t i = 0; i < sizeof(leds) / sizeof(uint16_t); i++)
+    {
+        gpio_set_mode(leds[i], true);
+    }
+}
+
+static inline int iabs(int x)
+{
+    if (x < 0)
+        return -x;
+    else
+        return x;
+}
+
+void show_tilt(const accel_mg *mg, tilt_mode mode)
+{
+    static bool tilted = false; // remembered between calls
+    int ax = iabs(mg->x), ay = iabs(mg->y);
+    int m = ax > ay ? ax : ay;
+
+    if (!tilted && m > 170)
+        tilted = true;
+    else if (tilted && m < 130)
+        tilted = false;
+
+    bool red = false, green = false, orange = false, blue = false;
+
+    if (tilted)
+    {
+        switch (mode)
+        {
+        case MODE_COMPASS:
+            if (ax > ay)
+            {
+                red = mg->x > 0;
+                green = mg->x < 0;
+            }
+            else
+            {
+                orange = mg->y > 0;
+                blue = mg->y < 0;
+            }
+            break;
+        case MODE_LEVEL:
+            if (ax > 130)
+            {
+                red = mg->x > 0;
+                green = mg->x < 0;
+            }
+            if (ay > 130)
+            {
+                orange = mg->y > 0;
+                blue = mg->y < 0;
+            }
+            break;
+        }
+    }
+
+    gpio_write(LED_RED, red);
+    gpio_write(LED_GREEN, green);
+    gpio_write(LED_ORANGE, orange);
+    gpio_write(LED_BLUE, blue);
 }
 
 int main(void)
 {
     clock_init();
     systick_init(168000);
-    RCC->AHB1ENR |= BIT(4) | BIT(0);
     spi1_init();
     delay_ms(10);
+    button_init();
     accel_config();
-    const uint16_t leds[] = {LED_GREEN, LED_BLUE, LED_RED};
-    for (int i = 0; i < 3; i++)
-        gpio_set_mode(leds[i], GPIO_MODE_OUTPUT);
-    uint8_t read = accel_read_reg(0x0F);
-    if (read == 0x3F)
-        gpio_write(LED_GREEN, HIGH);
-    else if (read == 0x3B)
-        gpio_write(LED_BLUE, HIGH);
-    else
-        gpio_write(LED_RED, HIGH);
+    accel_irq_init();
+    leds_init();
 
+    uint32_t next_call = 0, next_heartbeat = 0;
+    bool grav_mode = false;
     accel_mg mg;
     for (;;)
     {
-        accel_read(&mg);
+        uint32_t now = millis();
+        if (s_accel_ready)
+        {
+            s_accel_ready = false;
+            accel_read(&mg);
+            show_tilt(&mg, grav_mode);
+        }
+        if ((int32_t)(now - next_heartbeat) >= 0)
+        {
+            next_heartbeat += 500;
+        }
+        if((int32_t)(now - next_call) >= 0)
+        {
+            next_call += 10;
+            button_poll();
+        }
+        if (s_button_event)
+        {
+            s_button_event = false;
+            grav_mode = !grav_mode;
+        }
     }
 }

@@ -10,6 +10,7 @@
 #define CFGR_PPRE1_MASK (0x7U << 10) // bits [12:10]
 #define CFGR_PPRE2_MASK (0x7U << 13) // bits [15:13]
 
+
 typedef struct 
 {
     volatile uint32_t MODER, OTYPER, OSPEEDR, PUPDR,

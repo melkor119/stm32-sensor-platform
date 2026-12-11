@@ -8,3 +8,4 @@
 #define LED_BLUE PIN('D', 15)
 #define BUTTON PIN('A', 0)
 #define ACCEL_CS PIN('E',3)
+#define ACCEL_INT1 PIN('E', 0)
