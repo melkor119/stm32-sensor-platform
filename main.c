@@ -1,14 +1,19 @@
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdio.h>
 
 #define HIGH true
 #define LOW false
+#define M(num) ((num) * 1000000UL)
 
 #include "register.h"
+#include "common/nvic.h"
 #include "drivers/systick.h"
 #include "drivers/gpio.h"
 #include "drivers/spi.h"
 #include "drivers/lis3dsh.h"
+#include "drivers/uart2.h"
+#include "drivers/uart_rx.h"
 #include "board.h"
 
 static volatile bool s_button_event;
@@ -53,11 +58,6 @@ static inline void spin(volatile uint32_t count)
 {
     while (count--)
         (void)0;
-}
-
-static inline void nvic_enable(uint8_t irq)
-{
-    NVIC->ISER[irq >> 5] = 1U << (irq & 31);
 }
 
 void TIM2_IRQHandler(void)
@@ -117,12 +117,17 @@ void EXTI0_IRQHandler(void)
 void button_init(void)
 {
     gpio_set_mode(BUTTON, GPIO_MODE_INPUT);
-    /*RCC->APB2ENR |= BIT(14);    // SYSCFG clock enable
+    RCC->APB2ENR |= BIT(14);    // SYSCFG clock enable
     SYSCFG->EXTICR[0] &= ~0xFU; // lower 4 bits are set to 0, so PA[0]
     EXTI->RTSR |= BIT(0);       // alarm on rising edge of line 0
     EXTI->IMR |= BIT(0);        // do not mask line 0
-    nvic_enable(6);  */
+    nvic_enable(6);  
     // EXTI0_IRQHandler
+}
+
+static inline bool check_output(uint16_t pin)
+{
+    return (bool)(GPIO(PINBANK(pin))->ODR & BIT(PINNO(pin)));
 }
 
 void button_poll()
@@ -229,12 +234,24 @@ int main(void)
 {
     clock_init();
     systick_init(168000);
+    uart2_init(M(42), 115200);
     spi1_init();
     delay_ms(10);
     button_init();
     accel_config();
     accel_irq_init();
     leds_init();
+
+    const uint16_t leds[] = {LED_BLUE, LED_GREEN, LED_ORANGE, LED_RED};
+    const char* led_names[]  = {"BLUE", "GREEN", "ORANGE", "RED"};
+
+    setvbuf(stdout, NULL, _IONBF, 0);
+    const uint32_t *uid = (const uint32_t *)0x1FFF7A10; // fixed memory addresses for factory prints
+    uint16_t flash_kb = *(const uint16_t *)0x1FFF7A22;
+    printf("\n=== STM32F407 sensor platform ===\n");
+    printf("SYSCLK 168 MHz, UID %08lX-%08lX-%08lX, flash %u KB\n",
+           uid[2], uid[1], uid[0], flash_kb);
+    printf("Accelerometer: %s\n", accel_id() == 0x3F ? "LIS3DSH" : "LIS302DL");
 
     uint32_t next_call = 0, next_heartbeat = 0;
     bool grav_mode = false;
@@ -251,6 +268,13 @@ int main(void)
         if ((int32_t)(now - next_heartbeat) >= 0)
         {
             next_heartbeat += 500;
+            printf("X:%ld|Y:%ld|Z:%ld\t", mg.x, mg.y, mg.z);
+            for (uint8_t i = 0; i < 4; i++)
+            {
+                if (check_output(leds[i]))
+                printf("%s ACTIVE\t", led_names[i]);
+            }
+            printf("\r\n");
         }
         if((int32_t)(now - next_call) >= 0)
         {

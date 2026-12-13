@@ -23,3 +23,5 @@ void accel_config(void);
 void accel_read_raw(accel_raw *r);
 
 void accel_read(accel_mg *mg);
+
+int accel_id(void);

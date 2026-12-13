@@ -26,5 +26,6 @@ SECTIONS {
   } > sram
 
   . = ALIGN(8);
-  _end = .;     /* for cmsis_gcc.h; heap starts here */
+  PROVIDE(_end = .);     /* for cmsis_gcc.h; heap starts here */
+  PROVIDE(end = .);
 }

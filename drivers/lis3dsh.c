@@ -69,3 +69,8 @@ void accel_read(accel_mg* m)
     m->y = (int32_t)raw.y * 6 / 100;
     m->z = (int32_t)raw.z * 6 / 100;
 }
+
+int accel_id(void)
+{
+    return (int)accel_read_reg(0x0F);
+}

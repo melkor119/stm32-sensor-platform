@@ -9,3 +9,5 @@
 #define BUTTON PIN('A', 0)
 #define ACCEL_CS PIN('E',3)
 #define ACCEL_INT1 PIN('E', 0)
+#define UART2_TX PIN('A', 2)
+#define UART2_RX PIN('A', 3)
