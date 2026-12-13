@@ -10,7 +10,7 @@ volatile uint32_t rx_dropped;
 
 void uart2_rx_dma_init(void)
 {
-      RCC->AHB1ENR |= BIT(21); // DMA1 clock
+    RCC->AHB1ENR |= BIT(21); // DMA1 clock
     dma_stream *s = &(DMA1->S[5]); // USART2 RX (Stream 5)
     s->CR &= ~BIT(0); // set EN bit to 0 (we're only allowed to program the config when this bit is 0)
     while(s->CR & BIT(0)) {}
@@ -49,7 +49,7 @@ void uart_rx_check(void)
 }
 
 
-void DMA1_Stream5_IQRHandler(void)
+void DMA1_Stream5_IRQHandler(void)
 {
     uint32_t flags = DMA1->HISR;
     DMA1->HIFCR = flags & (BIT(10) | BIT(11)); // clear half-transfer and transfer complete interrupt flag
