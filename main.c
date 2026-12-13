@@ -117,11 +117,11 @@ void EXTI0_IRQHandler(void)
 void button_init(void)
 {
     gpio_set_mode(BUTTON, GPIO_MODE_INPUT);
-    RCC->APB2ENR |= BIT(14);    // SYSCFG clock enable
+    /* RCC->APB2ENR |= BIT(14);    // SYSCFG clock enable
     SYSCFG->EXTICR[0] &= ~0xFU; // lower 4 bits are set to 0, so PA[0]
     EXTI->RTSR |= BIT(0);       // alarm on rising edge of line 0
     EXTI->IMR |= BIT(0);        // do not mask line 0
-    nvic_enable(6);  
+    nvic_enable(6);  */
     // EXTI0_IRQHandler
 }
 
