@@ -42,8 +42,6 @@ void uart2_puts(const char *s)
 {
     while (*s)
         uart2_putc(*s++);
-    uart2_putc('\r');
-    uart2_putc('\n');
 }
 
 bool uart2_getc_nonblocking(char *c)
@@ -56,6 +54,13 @@ bool uart2_getc_nonblocking(char *c)
         return true;
     }
 }
+
+void uart2_idle_irq_init(void)
+{
+    USART2->CR1 |= BIT(4); // IDLE interrupt enable
+    nvic_enable(38); // USART2 IRQ
+}
+
 
 int _write(int fd, char* buf, int len) // syscall stub
 {

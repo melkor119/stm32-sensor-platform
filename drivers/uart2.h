@@ -16,3 +16,4 @@ void uart2_puts(const char *s);
 
 bool uart2_getc_nonblocking(char *c);
 
+void uart2_idle_irq_init(void);
