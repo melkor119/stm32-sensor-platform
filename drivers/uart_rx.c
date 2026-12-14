@@ -55,3 +55,18 @@ void DMA1_Stream5_IRQHandler(void)
     DMA1->HIFCR = flags & (BIT(10) | BIT(11)); // clear half-transfer and transfer complete interrupt flag
     uart_rx_check();
 }
+
+void USART2_IRQHandler(void)
+{
+    /*
+    This bit is set by hardware when an Idle Line is detected. An interrupt is generated if the 
+IDLEIE=1 in the USART_CR1 register. It is cleared by a software sequence (an read to the 
+USART_SR register followed by a read to the USART_DR register). 
+    */
+    if(USART2->SR & BIT(4))
+    {
+        USART2->SR;
+        USART2->DR;
+        uart_rx_check();
+    }
+}
