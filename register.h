@@ -101,6 +101,7 @@ struct dma
 #define FLASH ((struct flash *)(0x40023C00))
 #define SYSTICK ((struct systick *)(0xE000E010))
 #define TIM2 ((struct tim *)0x40000000)
+#define TIM4 ((struct tim*)0x40000800)
 #define NVIC ((struct nvic *)0xE000E100)
 #define SCB ((struct scb *)0xE000ED00)
 #define SYSCFG ((struct syscfg *)0x40013800)

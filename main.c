@@ -14,6 +14,9 @@
 #include "drivers/lis3dsh.h"
 #include "drivers/uart2.h"
 #include "drivers/uart_rx.h"
+#include "drivers/pwm.h"
+#include "app/shell.h"
+#include "app/mode.h"
 #include "board.h"
 
 static volatile bool s_button_event;
@@ -21,11 +24,8 @@ static volatile uint32_t s_last_press;
 static volatile bool s_accel_ready;
 static volatile uint32_t s_accel_count;
 
-typedef enum
-{
-    MODE_COMPASS,
-    MODE_LEVEL
-} tilt_mode;
+tilt_mode g_mode = MODE_COMPASS;
+bool g_stream = false;
 
 __attribute__((naked)) void HardFault_Handler(void)
 {
@@ -134,7 +134,7 @@ void button_poll()
 {
     static bool stable = false;
     static uint8_t count = 0;
-    const bool raw = GPIO(PINBANK('A'))->IDR & BIT(0);
+    const bool raw = GPIO(PINBANK(BUTTON))->IDR & BIT(0);
     if (raw == stable)
         count = 0;
     else
@@ -152,7 +152,7 @@ void button_poll()
 
 void accel_irq_init()
 {
-    gpio_set_mode(ACCEL_INT1, GPIO_MODE_OUTPUT);
+    gpio_set_mode(ACCEL_INT1, GPIO_MODE_INPUT);
     RCC->APB2ENR |= BIT(14);                              // SYSCFG clock enable
     SYSCFG->EXTICR[0] = (SYSCFG->EXTICR[0] & ~0xFU) | 4U; // EXTI1 -> port E
     EXTI->IMR |= BIT(0);                                  // unmask line 0
@@ -161,15 +161,6 @@ void accel_irq_init()
     nvic_enable(6);
     accel_raw test;
     accel_read_raw(&test);
-}
-
-static inline void leds_init()
-{
-    const uint16_t leds[] = {LED_BLUE, LED_GREEN, LED_ORANGE, LED_RED};
-    for (uint8_t i = 0; i < sizeof(leds) / sizeof(uint16_t); i++)
-    {
-        gpio_set_mode(leds[i], true);
-    }
 }
 
 static inline int iabs(int x)
@@ -221,13 +212,15 @@ void show_tilt(const accel_mg *mg, tilt_mode mode)
                 blue = mg->y < 0;
             }
             break;
+        case MODE_MANUAL:
+            break;
         }
     }
 
-    gpio_write(LED_RED, red);
-    gpio_write(LED_GREEN, green);
-    gpio_write(LED_ORANGE, orange);
-    gpio_write(LED_BLUE, blue);
+    led_set(led_index(LED_RED), red ? 100 : 0);
+    led_set(led_index(LED_GREEN), green ? 100 : 0);
+    led_set(led_index(LED_ORANGE), orange ? 100 : 0);
+    led_set(led_index(LED_BLUE), blue ? 100 : 0);
 }
 
 int main(void)
@@ -240,10 +233,12 @@ int main(void)
     button_init();
     accel_config();
     accel_irq_init();
-    leds_init();
+    leds_pwm_init();
+    uart2_rx_dma_init();
+    uart2_idle_irq_init();
 
-    const uint16_t leds[] = {LED_BLUE, LED_GREEN, LED_ORANGE, LED_RED};
-    const char* led_names[]  = {"BLUE", "GREEN", "ORANGE", "RED"};
+    // const uint16_t leds[] = {LED_BLUE, LED_GREEN, LED_ORANGE, LED_RED};
+    // const char* led_names[]  = {"BLUE", "GREEN", "ORANGE", "RED"};
 
     setvbuf(stdout, NULL, _IONBF, 0);
     const uint32_t *uid = (const uint32_t *)0x1FFF7A10; // fixed memory addresses for factory prints
@@ -252,39 +247,38 @@ int main(void)
     printf("SYSCLK 168 MHz, UID %08lX-%08lX-%08lX, flash %u KB\n",
            uid[2], uid[1], uid[0], flash_kb);
     printf("Accelerometer: %s\n", accel_id() == 0x3F ? "LIS3DSH" : "LIS302DL");
-
-    uint32_t next_call = 0, next_heartbeat = 0;
-    bool grav_mode = false;
+    uint32_t next_call = 0, next_stream = 0;
     accel_mg mg;
     for (;;)
     {
         uint32_t now = millis();
+        uint8_t b;
+        while (rb_get(&rx_rb, &b))
+            shell_feed((char)b);
         if (s_accel_ready)
         {
             s_accel_ready = false;
             accel_read(&mg);
-            show_tilt(&mg, grav_mode);
+            if (g_mode != MODE_MANUAL)
+                show_tilt(&mg, g_mode);
         }
-        if ((int32_t)(now - next_heartbeat) >= 0)
-        {
-            next_heartbeat += 500;
-            printf("X:%ld|Y:%ld|Z:%ld\t", mg.x, mg.y, mg.z);
-            for (uint8_t i = 0; i < 4; i++)
-            {
-                if (check_output(leds[i]))
-                printf("%s ACTIVE\t", led_names[i]);
-            }
-            printf("\r\n");
-        }
-        if((int32_t)(now - next_call) >= 0)
+        if ((int32_t)(now - next_call) >= 0)
         {
             next_call += 10;
             button_poll();
         }
+        if (g_stream && (int32_t)(now - next_stream) >= 0)
+        {
+            next_stream = now + 1000; // 1 Hz
+            printf("X:%5ld Y:%5ld Z:%5ld\n", mg.x, mg.y, mg.z);
+        }
         if (s_button_event)
         {
             s_button_event = false;
-            grav_mode = !grav_mode;
+            if (g_mode == MODE_COMPASS)
+                g_mode = MODE_LEVEL;
+            else if (g_mode == MODE_LEVEL)
+                g_mode = MODE_COMPASS;
         }
     }
 }

@@ -11,3 +11,11 @@
 #define ACCEL_INT1 PIN('E', 0)
 #define UART2_TX PIN('A', 2)
 #define UART2_RX PIN('A', 3)
+
+static inline int led_index(uint16_t pin)
+{
+    if(PINBANK(pin) != ('D'-'A')) // is BANK == 'D'?
+        return -1;
+    int n = PINNO(pin) - 12; 
+    return (n >= 0 && n <= 3) ? n : -1; // is N in between 0 and 3?
+}

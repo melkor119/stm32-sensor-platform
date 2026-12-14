@@ -22,8 +22,8 @@ ifeq ($(PRINTF_FLOAT),1)
   LDFLAGS += -u _printf_float
 endif
 
-SOURCES = main.c common/startup.c $(wildcard drivers/*.c)
-HEADERS = $(wildcard *.h common/*.h drivers/*.h)
+SOURCES = main.c common/startup.c $(wildcard drivers/*.c app/*.c)
+HEADERS = $(wildcard *.h common/*.h drivers/*.h app/*.h)
 
 build: $(TARGET).elf
 
