@@ -9,8 +9,10 @@ else
 endif
 
 MCU = -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16
+RTOS = third_party/FreeRTOS-Kernel
 
-CFLAGS ?= -Wall -Wextra -Werror -Wno-error=unused-variable -Wundef -Wshadow -Wdouble-promotion \
+CFLAGS += -I$(RTOS)/include -I$(RTOS)/portable/GCC/ARM_CM4F -Iapp
+CFLAGS += -Wall -Wextra -Werror -Wno-error=unused-variable -Wundef -Wshadow -Wdouble-promotion \
           -Wformat-truncation -fno-common \
           $(OPT) -ffunction-sections -fdata-sections \
           -I. -Icommon -Idrivers $(MCU) $(EXTRA_CFLAGS)
@@ -22,7 +24,8 @@ ifeq ($(PRINTF_FLOAT),1)
   LDFLAGS += -u _printf_float
 endif
 
-SOURCES = main.c common/startup.c $(wildcard drivers/*.c app/*.c)
+SOURCES = main.c common/startup.c $(wildcard drivers/*.c app/*.c) $(RTOS)/tasks.c $(RTOS)/queue.c $(RTOS)/list.c $(RTOS)/timers.c \
+ $(RTOS)/portable/GCC/ARM_CM4F/port.c $(RTOS)/portable/MemMang/heap_4.c
 HEADERS = $(wildcard *.h common/*.h drivers/*.h app/*.h)
 
 build: $(TARGET).elf

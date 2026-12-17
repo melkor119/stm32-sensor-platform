@@ -1,5 +1,6 @@
 #include "uart2.h"
 #include "ringbuf.h"
+#include "app_tasks.h"
 
 
 
@@ -58,6 +59,7 @@ bool uart2_getc_nonblocking(char *c)
 void uart2_idle_irq_init(void)
 {
     USART2->CR1 |= BIT(4); // IDLE interrupt enable
+    nvic_set_priority(38, 6);
     nvic_enable(38); // USART2 IRQ
 }
 
@@ -65,12 +67,18 @@ void uart2_idle_irq_init(void)
 int _write(int fd, char* buf, int len) // syscall stub
 {
     (void)fd;
+    // before the scheduler starts there is only main so no lock is needed
+    bool rtos = xTaskGetSchedulerState() == taskSCHEDULER_RUNNING;
+    if (rtos)
+        xSemaphoreTake(g_uart_mutex, portMAX_DELAY);
     for (int i = 0; i < len; i++)
     {
         if(buf[i] == '\n')
             uart2_putc('\r');
         uart2_putc(buf[i]);
     }
+    if (rtos)
+        xSemaphoreGive(g_uart_mutex);
     return len;
 }
 

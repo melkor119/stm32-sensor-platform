@@ -18,11 +18,12 @@
 #include "app/shell.h"
 #include "app/mode.h"
 #include "board.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "app/app_tasks.h"
 
-static volatile bool s_button_event;
+volatile bool s_button_event; // read by the filter task
 static volatile uint32_t s_last_press;
-static volatile bool s_accel_ready;
-static volatile uint32_t s_accel_count;
 
 tilt_mode g_mode = MODE_COMPASS;
 bool g_stream = false;
@@ -107,13 +108,6 @@ void tim2_init(void)
     TIM2->CR1 |= 1U; // counter enable
 }
 
-void EXTI0_IRQHandler(void)
-{
-    EXTI->PR = BIT(0); // clear pending register line 0
-    s_accel_ready = true;
-    s_accel_count++;
-}
-
 void button_init(void)
 {
     gpio_set_mode(BUTTON, GPIO_MODE_INPUT);
@@ -158,6 +152,7 @@ void accel_irq_init()
     EXTI->IMR |= BIT(0);                                  // unmask line 0
     EXTI->RTSR |= BIT(0);                                 // rising trigger selection register line 0
     accel_write_reg(0x23, 0xC8);                          // DRDY signal enable, active high, latched, INT1_EN
+    nvic_set_priority(6, 6);
     nvic_enable(6);
     accel_raw test;
     accel_read_raw(&test);
@@ -220,65 +215,35 @@ void show_tilt(const accel_mg *mg, tilt_mode mode)
     led_set(led_index(LED_RED), red ? 100 : 0);
     led_set(led_index(LED_GREEN), green ? 100 : 0);
     led_set(led_index(LED_ORANGE), orange ? 100 : 0);
-    led_set(led_index(LED_BLUE), blue ? 100 : 0);
+    // blue is free while the board is flat so it shows the heartbeat
+    uint8_t beat = (!tilted && g_heartbeat_on) ? 20 : 0;
+    led_set(led_index(LED_BLUE), blue ? 100 : beat);
 }
 
 int main(void)
 {
     clock_init();
-    systick_init(168000);
     uart2_init(M(42), 115200);
     spi1_init();
-    delay_ms(10);
+    spin(400000); // give the accelerometer more than 10 ms to start up
     button_init();
     accel_config();
-    accel_irq_init();
     leds_pwm_init();
-    uart2_rx_dma_init();
-    uart2_idle_irq_init();
 
-    // const uint16_t leds[] = {LED_BLUE, LED_GREEN, LED_ORANGE, LED_RED};
-    // const char* led_names[]  = {"BLUE", "GREEN", "ORANGE", "RED"};
-
-    setvbuf(stdout, NULL, _IONBF, 0);
-    const uint32_t *uid = (const uint32_t *)0x1FFF7A10; // fixed memory addresses for factory prints
+    static char out[128]; // collect a whole line so it is printed in one go
+    setvbuf(stdout, out, _IOLBF, sizeof(out));
+    const uint32_t *uid = (const uint32_t *)0x1FFF7A10; // factory data at a fixed address
     uint16_t flash_kb = *(const uint16_t *)0x1FFF7A22;
     printf("\n=== STM32F407 sensor platform ===\n");
     printf("SYSCLK 168 MHz, UID %08lX-%08lX-%08lX, flash %u KB\n",
            uid[2], uid[1], uid[0], flash_kb);
     printf("Accelerometer: %s\n", accel_id() == 0x3F ? "LIS3DSH" : "LIS302DL");
-    uint32_t next_call = 0, next_stream = 0;
-    accel_mg mg;
-    for (;;)
-    {
-        uint32_t now = millis();
-        uint8_t b;
-        while (rb_get(&rx_rb, &b))
-            shell_feed((char)b);
-        if (s_accel_ready)
-        {
-            s_accel_ready = false;
-            accel_read(&mg);
-            if (g_mode != MODE_MANUAL)
-                show_tilt(&mg, g_mode);
-        }
-        if ((int32_t)(now - next_call) >= 0)
-        {
-            next_call += 10;
-            button_poll();
-        }
-        if (g_stream && (int32_t)(now - next_stream) >= 0)
-        {
-            next_stream = now + 1000; // 1 Hz
-            printf("X:%5ld Y:%5ld Z:%5ld\n", mg.x, mg.y, mg.z);
-        }
-        if (s_button_event)
-        {
-            s_button_event = false;
-            if (g_mode == MODE_COMPASS)
-                g_mode = MODE_LEVEL;
-            else if (g_mode == MODE_LEVEL)
-                g_mode = MODE_COMPASS;
-        }
-    }
+
+    app_tasks_create(); // must come before the interrupts that wake the tasks
+    accel_irq_init();
+    uart2_rx_dma_init();
+    uart2_idle_irq_init();
+
+    vTaskStartScheduler(); // never returns if the heap was big enough
+    assert_failed(__FILE__, __LINE__);
 }

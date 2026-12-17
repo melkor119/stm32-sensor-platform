@@ -6,6 +6,7 @@
 #include "../drivers/lis3dsh.h"
 #include "../drivers/systick.h" 
 #include "mode.h"
+#include "app_tasks.h"
 
 
 typedef struct
@@ -44,14 +45,18 @@ static void cmd_accel(int argc, char **argv);
 static void cmd_stream(int argc, char **argv);
 static void cmd_mode(int argc, char **argv);
 static void cmd_info(int argc, char **argv);
+static void cmd_tasks(int argc, char **argv);
+static void cmd_crash(int argc, char **argv);
 
 static const command_t commands[] = {
     {"help", "list commands", cmd_help},
     {"led", "led <0-3> <0-100|on|off>", cmd_led},
     {"accel", "read X/Y/Z once (mg)", cmd_accel},
-    {"stream", "stream on|off (20 Hz samples)", cmd_stream},
+    {"stream", "stream on|off (2 Hz samples)", cmd_stream},
     {"mode", "mode compass|level|manual", cmd_mode},
-    {"info", "clock, UID, uptime, dropped bytes", cmd_info}
+    {"info", "clock, UID, uptime, dropped bytes", cmd_info},
+    {"tasks", "stack use of every task", cmd_tasks},
+    {"crash", NULL, cmd_crash} // no help text so help skips it
 };
 
 static char line[64];
@@ -62,7 +67,8 @@ static void shell_execute(char *c)
 {
     char *argv[8]; // max 8 words
     int argc = 0;
-    for (char *tok = strtok(c, " "); tok && argc < 8; tok = strtok(NULL, " "))
+    char *save; // our place in the line and it lives on the stack of this task
+    for (char *tok = strtok_r(c, " ", &save); tok && argc < 8; tok = strtok_r(NULL, " ", &save))
         argv[argc++] = tok;
     if (argc == 0)
         return;
@@ -128,6 +134,8 @@ static void cmd_help(int argc, char **argv)
     }
     for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
     {
+        if (commands[i].help == NULL)
+            continue;
         printf("%s\t%s\n", commands[i].name, commands[i].help);
     }
 }
@@ -167,10 +175,14 @@ static void cmd_accel(int argc, char **argv)
         return;
     }
 
-    accel_mg mg;
-    accel_read(&mg);
+    accel_sample s; // only the sensor task may use SPI so look at its newest result
+    if (xQueuePeek(q_latest, &s, 0) != pdPASS)
+    {
+        printf("no sample yet\n");
+        return;
+    }
 
-    printf("X: %ld  Y: %ld  Z: %ld (mg)\n", mg.x, mg.y, mg.z);
+    printf("X: %ld  Y: %ld  Z: %ld (mg)\n", s.filtered.x, s.filtered.y, s.filtered.z);
 }
 
 static void cmd_mode(int argc, char **argv)
@@ -237,4 +249,63 @@ static void cmd_info(int argc, char **argv)
            uid[2], uid[1], uid[0], flash_kb);
     printf("uptime %02lu:%02lu:%02lu, rx dropped %lu\n", 
         s/3600, (s/60) % 60, s % 60, rx_dropped);
+}
+
+static void cmd_tasks(int argc, char **argv)
+{
+    (void)argv;
+    if (argc != 1)
+    {
+        printf("usage: tasks\n");
+        return;
+    }
+
+    const struct
+    {
+        const char *name;
+        TaskHandle_t handle;
+        uint32_t size;
+    } t[] = {
+        {"sensor", g_sensor_task, SENSOR_STACK},
+        {"filter", g_filter_task, FILTER_STACK},
+        {"shell", g_shell_task, SHELL_STACK},
+        {"heart", g_heart_task, HEART_STACK},
+    };
+
+    // free is the smallest amount of stack that was ever left
+    printf("NAME     PRIO  STACK  FREE (words)\n");
+    for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++)
+        printf("%-8s %4lu  %5lu  %4lu\n", t[i].name,
+               (unsigned long)uxTaskPriorityGet(t[i].handle), (unsigned long)t[i].size,
+               (unsigned long)uxTaskGetStackHighWaterMark(t[i].handle));
+    printf("heap free now %u, minimum ever %u bytes\n",
+           (unsigned)xPortGetFreeHeapSize(), (unsigned)xPortGetMinimumEverFreeHeapSize());
+    printf("drdy timeouts %lu, raw dropped %lu, filter %lu cycles\n",
+           g_stats.drdy_timeouts, g_stats.raw_dropped, g_stats.filter_cycles);
+}
+
+// each call eats more than 64 bytes of stack
+static __attribute__((noinline)) int burn_stack(int depth)
+{
+    volatile char pad[64];
+    for (size_t i = 0; i < sizeof(pad); i++)
+        pad[i] = (char)depth;
+    if (depth == 0)
+    {
+        taskYIELD(); // FreeRTOS checks the stack when it switches tasks
+        return pad[0];
+    }
+    return burn_stack(depth - 1) + pad[0];
+}
+
+// test that a stack overflow is caught and it freezes the board on purpose
+static void cmd_crash(int argc, char **argv)
+{
+    if (argc != 2 || strcmp(argv[1], "stack") != 0)
+    {
+        printf("usage: crash stack\n");
+        return;
+    }
+    printf("overflowing the shell stack\n");
+    printf("still alive so the check failed %d\n", burn_stack(30));
 }

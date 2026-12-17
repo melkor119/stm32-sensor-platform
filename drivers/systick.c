@@ -1,6 +1,16 @@
 #include "systick.h"    
 
-void SysTick_Handler(void) { s_ticks++; }
+#include "FreeRTOS.h"
+#include "task.h"
+
+void xPortSysTickHandler(void); // FreeRTOS tick, defined in port.c
+
+void SysTick_Handler(void)
+{
+    s_ticks++;
+    if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED)
+        xPortSysTickHandler();
+}
 
 void systick_init(uint32_t ticks_per_ms)
 {

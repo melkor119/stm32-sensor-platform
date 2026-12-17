@@ -1,4 +1,5 @@
 #include "uart_rx.h"
+#include "app_tasks.h"
 
 #define RX_DMA_SIZE 64
 
@@ -26,6 +27,7 @@ void uart2_rx_dma_init(void)
 
     s->CR |= BIT(0); // enable stream
     USART2->CR3 |= BIT(6); // DMA enable receiver
+    nvic_set_priority(16, 6);
     nvic_enable(16);
 }
 
@@ -54,6 +56,7 @@ void DMA1_Stream5_IRQHandler(void)
     uint32_t flags = DMA1->HISR;
     DMA1->HIFCR = flags & (BIT(10) | BIT(11)); // clear half-transfer and transfer complete interrupt flag
     uart_rx_check();
+    shell_wake_from_isr(); // new bytes are waiting
 }
 
 void USART2_IRQHandler(void)
@@ -68,5 +71,6 @@ USART_SR register followed by a read to the USART_DR register).
         USART2->SR;
         USART2->DR;
         uart_rx_check();
+        shell_wake_from_isr(); // new bytes are waiting
     }
 }
