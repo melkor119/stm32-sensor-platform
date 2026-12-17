@@ -2,9 +2,9 @@
 
 Bare-metal firmware for the STM32F4 Discovery board: it reads the on-board accelerometer, shows tilt on the LEDs, and talks to a PC through a command shell over UART. Four FreeRTOS tasks run on top of drivers written at register level, **without HAL or CubeMX**.
 
-<!-- Add your demo here, then delete this comment line and the closing one
 ![Demo](docs/demo.gif)
--->
+
+[Watch the full demo on YouTube](https://www.youtube.com/watch?v=IDFFrjRvXbk)
 
 ## Features
 
